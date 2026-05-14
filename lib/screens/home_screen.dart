@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/timer_item.dart';
+import '../services/notification_service.dart';
 import '../services/sound_service.dart';
 import '../services/storage_service.dart';
 import '../widgets/timer_card.dart';
@@ -21,6 +22,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final List<String> _completionQueue = [];
   int _tickCount = 0;
   bool _isLoading = true;
+  bool _hasLoaded = false;
 
   @override
   void initState() {
@@ -38,23 +40,56 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _isLoading = false;
     });
 
-    // Notify about timers that completed while the app was away
     if (result.justCompleted.isNotEmpty) {
       _completionQueue.addAll(result.justCompleted);
       SoundService.playBeep();
       WidgetsBinding.instance.addPostFrameCallback((_) => _showNextCompletion());
     }
 
+    _hasLoaded = true;
     _ticker = Timer.periodic(const Duration(seconds: 1), _tick);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.detached) {
-      _save();
+    if (!_hasLoaded) return;
+    if (state == AppLifecycleState.paused) {
+      _onBackground();
+    } else if (state == AppLifecycleState.resumed) {
+      _onForeground();
     }
+  }
+
+  Future<void> _onBackground() async {
+    await StorageService.saveTimers(_timers);
+    for (final t in _timers) {
+      if (t.isRunning) {
+        await NotificationService.scheduleComplete(
+            t.id, t.name, t.remainingSeconds);
+      }
+    }
+  }
+
+  Future<void> _onForeground() async {
+    _ticker?.cancel();
+    await NotificationService.cancelAll();
+
+    final result = await StorageService.loadTimers();
+    if (!mounted) return;
+
+    setState(() {
+      _timers
+        ..clear()
+        ..addAll(result.items);
+    });
+
+    if (result.justCompleted.isNotEmpty) {
+      _completionQueue.addAll(result.justCompleted);
+      SoundService.playBeep();
+      _showNextCompletion();
+    }
+
+    _ticker = Timer.periodic(const Duration(seconds: 1), _tick);
   }
 
   void _tick(Timer _) {
@@ -69,6 +104,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             t.isCompleted = true;
             _completionQueue.add(t.name);
             anyCompleted = true;
+            NotificationService.cancel(t.id); // already completed in-app
           }
         }
       }
@@ -110,25 +146,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _save() => StorageService.saveTimers(_timers);
 
   void _addTimer(String name, int minutes) {
+    final id = DateTime.now().millisecondsSinceEpoch.toString();
+    final seconds = minutes * 60;
     setState(() {
-      _timers.add(TimerItem(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
-        name: name,
-        totalSeconds: minutes * 60,
-      ));
+      _timers.add(TimerItem(id: id, name: name, totalSeconds: seconds));
     });
     _save();
+    // No notification scheduled yet — only when going to background
   }
 
   void _togglePause(String id) {
+    late final TimerItem t;
     setState(() {
-      final t = _timers.firstWhere((t) => t.id == id);
+      t = _timers.firstWhere((t) => t.id == id);
       t.isPaused = !t.isPaused;
     });
+    if (t.isPaused) {
+      NotificationService.cancel(id);
+    }
+    // Reschedule happens in _onBackground when app leaves foreground
     _save();
   }
 
   void _deleteTimer(String id) {
+    NotificationService.cancel(id);
     setState(() => _timers.removeWhere((t) => t.id == id));
     _save();
   }
