@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/timer_item.dart';
 import '../services/notification_service.dart';
 import '../services/sound_service.dart';
@@ -112,6 +113,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     _tickCount++;
     if (anyCompleted) {
+      HapticFeedback.heavyImpact();
       SoundService.playBeep();
       _save();
     } else if (_tickCount % 60 == 0) {
@@ -381,7 +383,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(28),
-          onTap: _openAddDialog,
+          onTap: () {
+                HapticFeedback.lightImpact();
+                _openAddDialog();
+              },
           child: const Padding(
             padding: EdgeInsets.symmetric(horizontal: 28),
             child: Row(
