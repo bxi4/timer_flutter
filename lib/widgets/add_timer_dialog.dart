@@ -172,7 +172,10 @@ class _AddTimerDialogState extends State<AddTimerDialog> {
                 final isSelected =
                     _selectedMinutes == m && _minutesCtrl.text == m.toString();
                 return GestureDetector(
-                  onTap: () => _selectMinutes(m),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    _selectMinutes(m);
+                  },
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
                     padding:
@@ -213,7 +216,10 @@ class _AddTimerDialogState extends State<AddTimerDialog> {
               width: double.infinity,
               height: 54,
               child: ElevatedButton(
-                onPressed: _submit,
+                onPressed: () {
+                  HapticFeedback.mediumImpact();
+                  _submit();
+                },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF7C6FFF),
                   foregroundColor: Colors.white,
