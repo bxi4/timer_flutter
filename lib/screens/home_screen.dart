@@ -24,6 +24,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _tickCount = 0;
   bool _isLoading = true;
   bool _hasLoaded = false;
+  DateTime? _backgroundedAt;
 
   @override
   void initState() {
@@ -62,6 +63,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _onBackground() async {
+    _backgroundedAt = DateTime.now();
     await StorageService.saveTimers(_timers);
     for (final t in _timers) {
       if (t.isRunning) {
@@ -75,21 +77,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _ticker?.cancel();
     await NotificationService.cancelAll();
 
-    final result = await StorageService.loadTimers();
-    if (!mounted) return;
+    if (_backgroundedAt != null) {
+      final elapsed = DateTime.now().difference(_backgroundedAt!).inSeconds;
+      _backgroundedAt = null;
 
-    setState(() {
-      _timers
-        ..clear()
-        ..addAll(result.items);
-    });
-
-    if (result.justCompleted.isNotEmpty) {
-      _completionQueue.addAll(result.justCompleted);
-      SoundService.playBeep();
-      _showNextCompletion();
+      if (elapsed > 0) {
+        final newlyCompleted = <String>[];
+        setState(() {
+          for (final t in _timers) {
+            if (t.isRunning) {
+              t.remainingSeconds -= elapsed;
+              if (t.remainingSeconds <= 0) {
+                t.remainingSeconds = 0;
+                t.isCompleted = true;
+                newlyCompleted.add(t.name);
+              }
+            }
+          }
+        });
+        if (newlyCompleted.isNotEmpty) {
+          _completionQueue.addAll(newlyCompleted);
+          SoundService.playBeep();
+          _showNextCompletion();
+        }
+        _save();
+      }
     }
 
+    if (!mounted) return;
     _ticker = Timer.periodic(const Duration(seconds: 1), _tick);
   }
 
